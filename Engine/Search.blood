@@ -1,0 +1,213 @@
+namespace point
+
+@derive(Copy)
+priv struct Term {
+    begin: u64
+    end: u64
+    source: bool
+}
+
+priv struct Query {
+    words: Vec<Term>
+    category: u32 = 0
+    pin: u32 = 0
+    day: u32 = 0
+    bits: u64 = 0
+}
+
+priv fn matches_kind(kind: u32, filter: u32) -> bool {
+    filter == 0 || filter == kind || filter == 1 && (kind == 3 || kind == 4 || kind == 6)
+}
+
+priv fn token(data: [u8], start: u64, end: u64, key: str) -> bool {
+    start <= end && end <= data.len() && std.bytes.eq_ignore_ascii_case(data, start, end, key)
+}
+
+priv fn grams(bytes: [u8]) -> u64 {
+    let bits = 0u64
+    if bytes.len() < 3 { return bits }
+    for i in 2..bytes.len() {
+        let key = bytes[i - 2].to_u64() * 253 + bytes[i - 1].to_u64() * 73 + bytes[i].to_u64() * 17
+        bits = bits | (1u64 << ((key ^ (key >> 6)) & 63))
+        if bits == std.u64.MAX { break }
+    }
+    bits
+}
+
+@export("point_grams")
+pub fn signature(bytes: [u8]) -> u64 { grams(bytes) }
+
+priv fn parse(text: [u8]) -> Query {
+    let q = Query { words: [] }
+    let i = 0u64
+    while i < text.len() {
+        let j = std.bytes.find_byte(text, i, text.len(), ' ')
+        if i != j {
+            if token(text, i, j, "type:image") || token(text, i, j, "type:images") { q.category = 2 }
+            else if token(text, i, j, "type:text") { q.category = 1 }
+            else if token(text, i, j, "type:link") || token(text, i, j, "type:url") { q.category = 3 }
+            else if token(text, i, j, "type:code") { q.category = 4 }
+            else if token(text, i, j, "type:file") { q.category = 5 }
+            else if token(text, i, j, "type:color") { q.category = 6 }
+            else if token(text, i, j, "pinned:true") { q.pin = 1 }
+            else if token(text, i, j, "pinned:false") { q.pin = 2 }
+            else if token(text, i, j, "today") { q.day = 1 }
+            else if token(text, i, j, "yesterday") { q.day = 2 }
+            else {
+                let source = j - i > 4 && token(text, i, i + 4, "app:")
+                let begin = if source { i + 4 } else { i }
+                q.bits = q.bits | grams(text[begin..j])
+                q.words.push(Term { begin, end: j, source })
+            }
+        }
+        i = j + 1
+    }
+    q
+}
+
+priv fn contains(data: [u8], needle: [u8]) -> bool {
+    if needle.is_empty() { return true }
+    if data.len() < needle.len() { return false }
+    let stop = data.len() - needle.len() + 1
+    let i = 0u64
+    while i < stop {
+        let at = std.bytes.find_byte(data, i, stop, needle[0])
+        if at == stop { return false }
+        let p = 1u64
+        while p < needle.len() && data[at + p] == needle[p] { p += 1 }
+        if p == needle.len() { return true }
+        i = at + 1
+    }
+    false
+}
+
+priv fn eligible(r: Row, q: Query, category: u32, today: u64, yesterday: u64) -> bool {
+    if (r.bits & q.bits) != q.bits { return false }
+    if category == 7 {
+        if r.pinned == 0 { return false }
+    } else if !matches_kind(r.kind, category) { return false }
+    if q.pin == 1 && r.pinned == 0 || q.pin == 2 && r.pinned != 0 { return false }
+    if q.day == 1 && r.stamp < today { return false }
+    if q.day == 2 && (r.stamp >= today || r.stamp < yesterday) { return false }
+    matches_kind(r.kind, q.category)
+}
+
+priv fn match_terms(r: Row, data: [u8], query: [u8], q: Query) -> u32 {
+    let a = r.start.to_u64()
+    let b = r.body.to_u64()
+    let end = r.end.to_u64()
+    let extra = if r.partial == 2 { 128u64 } else { 0u64 }
+    if a > b || b + extra > end || end > data.len() { return 0 }
+    let c = end - extra
+    let verdict = 1u32
+    for term in q.words {
+        let word = query[term.begin..term.end]
+        if !contains(data[a..b], word) {
+            if term.source { return 0 }
+            if !contains(data[b..c], word) {
+                if r.partial == 0 { return 0 }
+                if r.partial == 2 && !possible(data[c..end], word) { return 0 }
+                verdict = 2
+            }
+        }
+    }
+    verdict
+}
+
+priv fn filter_rows(rows: [Row], data: [u8], query: [u8], category: u32, today: u64, yesterday: u64, mut hits: [u32]) -> i32 {
+    if hits.len() < rows.len() || rows.len() > 2147483647 { return -1 }
+    let q = parse(query)
+    let n = 0u64
+    for k in 0..rows.len() {
+        let i = rows.len() - 1 - k
+        let row = rows[i]
+        if eligible(row, q, category, today, yesterday) {
+            let verdict = match_terms(row, data, query, q)
+            if verdict != 0 {
+                let flag = if verdict == 2 { 2147483648u32 } else { 0u32 }
+                hits[n] = i.to_u32() | flag
+                n += 1
+            }
+        }
+    }
+    n.to_i32()
+}
+
+@export("point_search")
+pub fn search(rows: [Row], data: [u8], query: [u8], category: u32, today: u64, yesterday: u64, mut hits: [u32]) -> i32 {
+    filter_rows(rows, data, query, category, today, yesterday, mut hits)
+}
+
+test "filter combinations preserve order and never join adjacent records" {
+    let data = std.bytes.of_str("terminalgit statuspreviewimage")
+    let old = Row { id: 1, stamp: 5, cost: 1, start: 0, body: 8, end: 18, kind: 4, pinned: 1, partial: 0 }
+    let recent = Row { id: 2, stamp: 10, cost: 2, start: 18, body: 25, end: 30, kind: 2, pinned: 0, partial: 0 }
+    let rows = [old, recent]
+    let out = Vec.filled(2, 0u32)
+    assert filter_rows(rows, data, std.bytes.of_str(""), 0, 8, 4, mut out) == 2
+    assert out[0] == 1 && out[1] == 0
+    assert filter_rows(rows, data, std.bytes.of_str("app:term  type:code git sta yesterday pinned:true"), 1, 8, 4, mut out) == 1
+    assert out[0] == 0
+    assert filter_rows(rows, data, std.bytes.of_str("type:image today"), 0, 8, 4, mut out) == 1
+    assert out[0] == 1
+    assert filter_rows(rows, data, std.bytes.of_str("uspre"), 0, 8, 4, mut out) == 0
+    assert filter_rows(rows, data, std.bytes.of_str("app:git"), 0, 8, 4, mut out) == 0
+    assert filter_rows(rows, data, std.bytes.of_str("image"), 7, 8, 4, mut out) == 0
+}
+
+test "flag long text for full search and handle invalid offsets safely" {
+    let d = std.bytes.of_str("notesalpha")
+    let r = Row { id: 1, stamp: 1, cost: 1, start: 0, body: 5, end: 10, kind: 1, pinned: 0, partial: 1 }
+    let out = Vec.filled(1, 0u32)
+    assert filter_rows([r], d, std.bytes.of_str("omega"), 0, 0, 0, mut out) == 1
+    assert out[0] == 2147483648
+    assert filter_rows([r], d, std.bytes.of_str("alpha"), 0, 0, 0, mut out) == 1
+    assert out[0] == 0
+    assert filter_rows([r], d[0..3], std.bytes.of_str("notes"), 0, 0, 0, mut out) == 0
+}
+
+test "literal matching supports utf8, repeated prefixes and exact ends" {
+    assert contains(std.bytes.of_str("aaaaaaaab"), std.bytes.of_str("aaab"))
+    assert contains(std.bytes.of_str("a☁️b🧤"), std.bytes.of_str("🧤"))
+    assert !contains(std.bytes.of_str("end"), std.bytes.of_str("ends"))
+}
+
+priv fn position(bytes: [u8], i: u64) -> u64 {
+    let seed = bytes[i-2].to_u64() * 65536 + bytes[i-1].to_u64() * 256 + bytes[i].to_u64()
+    ((seed * 2654435761u64) >> 22) & 1023
+}
+
+priv fn fill_sketch(data: [u8], mut dst: [u8]) -> bool {
+    if dst.len() != 128 || data.len() < 3 { return false }
+    for byte in mut dst { byte = 0 }
+    for i in 2..data.len() {
+        let bit = position(data, i)
+        let j = bit >> 3
+        dst[j] = dst[j] | (1u8 << (bit & 7).to_u8())
+    }
+    true
+}
+
+priv fn possible(sketch: [u8], word: [u8]) -> bool {
+    if sketch.len() != 128 || word.len() < 3 { return true }
+    for i in 2..std.num.min(word.len(), 32u64) {
+        let bit = position(word, i)
+        if (sketch[bit >> 3] & (1u8 << (bit & 7).to_u8())) == 0 { return false }
+    }
+    true
+}
+
+@export("point_sketch")
+pub fn sketch(data: [u8], mut out: [u8]) -> bool { fill_sketch(data, mut out) }
+
+test "long text sketch can rule out misses but preserves every real substring" {
+    let text = std.bytes.of_str("the quick brown fox jumps over the lazy dog 🧤 東京")
+    let mask = Vec.filled(128, 255u8)
+    assert fill_sketch(text, mut mask)
+    for start in 0..text.len() {
+        for end in start..=text.len() {
+            assert possible(mask, text[start..end])
+        }
+    }
+    assert !possible(mask, std.bytes.of_str("absent string"))
+}

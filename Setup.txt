@@ -1,0 +1,43 @@
+COPY ME COPY YOU
+Local preview · Apple silicon · macOS 15.4 or newer
+
+1. Drag Copy Me Copy You.app to Applications, then open it there.
+   Look for the pointing hand in the menu bar. There is no Dock window.
+   This developer build is ad hoc signed for local use. For distribution
+   to another Mac, use a Developer ID signed and notarized release.
+
+2. Select Start history. Recording begins with your next copy.
+   If macOS asks about clipboard access, choose Always Allow for
+   background recording. If blocked or set to Ask, use Open Settings.
+   Look for Clipboard or Paste, allow this app, then choose Check again.
+   If prompted by Keychain, confirm the app identity before granting
+   access. The login keychain stores the local encryption key.
+
+3. Choose how Return works.
+   • Copy only is the default. Select a result, press Return, then ⌘V.
+   • For direct paste, choose Set up paste. In System Settings →
+     Privacy & Security → Accessibility, enable Copy Me Copy You.
+     Use the + button to add it from Applications if it is missing.
+     Return to Setup and choose Check again. Accessibility grants broad
+     control of your Mac. Skip this step if you prefer manual paste.
+
+4. Optionally select Enable login. Review it in System Settings →
+   General → Login Items & Extensions. Settings are always available
+   from the pointing hand menu or the gear on the clipboard panel.
+
+TRY IT
+Copy two different lines of text. Press ⌘⇧V. Type a few words, navigate
+with ↑ and ↓, and press Return. Copy a picture with Copy Image to save
+image data. Copying an image address saves the link. A copied Finder
+file remains a reference, so keep the file in place.
+
+⌘P pins an item. ⌘C copies. ⌘⌫ deletes. Esc dismisses the panel.
+Tab cycles filters. Change the shortcut under Preferences if another
+app already uses ⌘⇧V. The menu bar works even with no shortcut.
+
+PRIVACY
+The app saves local encrypted history. It cannot reliably identify
+every secret. Pause recording before copying sensitive information.
+Add ignored applications by name or bundle ID. Clear History removes
+pins too. Clearing saved history leaves the system clipboard alone.
+Other clipboard apps and macOS may keep their own histories.

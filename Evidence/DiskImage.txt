@@ -1,0 +1,6 @@
+Copy-Me-Copy-You.zip: OK
+Copy Me Copy You.app/Contents/MacOS/Point: OK
+Copy-Me-Copy-You.dmg: OK
+Copy Me Copy You.app: valid on disk
+Copy Me Copy You.app: satisfies its Designated Requirement
+PASS read-only disk image, app executable, icon, metadata, guide and Applications shortcut

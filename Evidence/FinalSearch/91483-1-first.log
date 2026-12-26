@@ -1,0 +1,16 @@
+100 items • construct 251667 ns • index bytes 14003 • process footprint 2359752 → 2703816
+mixed: 100 rows • median 1375 ns • p95 3250 ns
+revisit: 100 rows • median 1291 ns • p95 3084 ns
+blank: 100 rows • median 750 ns • p95 833 ns
+1000 items • construct 1869000 ns • index bytes 139748 • process footprint 2916808 → 3817928
+mixed: 1000 rows • median 8250 ns • p95 31750 ns
+revisit: 1000 rows • median 8291 ns • p95 30625 ns
+blank: 1000 rows • median 3500 ns • p95 4458 ns
+10000 items • construct 18598167 ns • index bytes 1412094 • process footprint 4063688 → 11452872
+mixed: 10000 rows • median 79583 ns • p95 290750 ns
+revisit: 10000 rows • median 78500 ns • p95 288667 ns
+blank: 10000 rows • median 32875 ns • p95 40042 ns
+50000 items • construct 92650625 ns • index bytes 7062639 • process footprint 12419528 → 57606648
+mixed: 50000 rows • median 400084 ns • p95 1425417 ns
+revisit: 50000 rows • median 374125 ns • p95 1303167 ns
+blank: 50000 rows • median 165875 ns • p95 181375 ns

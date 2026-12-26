@@ -1,0 +1,20 @@
+#!/bin/zsh
+set -euo pipefail
+cd "${0:A:h:h}"
+Scripts/compile checks
+root="$(mktemp -d "$PWD/build/images.XXXXXX")"
+out="${1:-$root/results}"
+mkdir -p "$out"
+cp -R Mac "$root/Mac"
+cp build/Checks "$root/current"
+patch -s -d "$root" -p1 < Tests/FirstImages.patch
+xcrun swiftc -warnings-as-errors -swift-version 5 -D CHECKS -O -whole-module-optimization -target arm64-apple-macosx15.4 \
+    -module-cache-path build/ModuleCache -import-objc-header build/Point.h "$root"/Mac/*.swift Tests/*.swift build/libPoint.a -o "$root/first"
+for width in 1920 3840 5120; do
+    i=0
+    for mode in first current current first current first first current; do
+        i=$((i+1))
+        "$root/$mode" --image-limits "$width" "$out/$width-$i-$mode.csv"
+    done
+done
+python3 Scripts/image-report.py "$out" | tee "$out/summary.txt"

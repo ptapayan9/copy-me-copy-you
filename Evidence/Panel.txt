@@ -1,0 +1,75 @@
+ControllerFirst.csv
+  load_10000            1x  median  93.938 ms
+  cold_open             1x  median 101.757 ms
+  open                 36x  median  17.115 ms  p95  20.740 ms
+  search_ui            36x  median  12.191 ms  p95  14.540 ms
+  capture_and_open     12x  median  28.153 ms  p95  46.860 ms
+  pre_fixture             7.00 MiB
+  ready                  21.24 MiB
+  hidden CPU             0.101% of one core
+  open                   33.36 MiB
+  after_36               33.84 MiB
+  image_preview          63.00 MiB
+  closed                 63.52 MiB
+  after_use CPU          0.179% of one core
+  200 ms 20/20    125 ms 20/20    80 ms 14/20    40 ms 8/20    15 ms 4/20
+FinalImmediate.csv
+  load_10000            1x  median 100.439 ms
+  cold_open             1x  median 118.531 ms
+  open                 36x  median  12.506 ms  p95  14.760 ms
+  present              36x  median   9.539 ms  p95  10.167 ms
+  search_ui            36x  median  18.697 ms  p95  23.360 ms
+  capture_and_open     12x  median  22.463 ms  p95  44.390 ms
+  reopen_after_idle     1x  median  39.919 ms
+  pre_fixture             7.05 MiB
+  after_fixture           8.13 MiB
+  ready                  21.25 MiB
+  hidden CPU             0.349% of one core
+  open                   35.31 MiB
+  after_36               35.75 MiB
+  after_36 CPU           0.428% of one core
+  after_panel_release    34.50 MiB
+  mutation_0             36.33 MiB
+  mutation_5             36.83 MiB
+  mutation_11            36.66 MiB
+  before_clear           35.69 MiB
+  after_clear            35.94 MiB
+  after_image_saved      39.55 MiB
+  image_preview          47.69 MiB
+  after_image_paste      52.64 MiB
+  after_pool             52.39 MiB
+  closed                 47.34 MiB
+  after_use CPU          0.342% of one core
+  settled                47.31 MiB
+  after_repeats          50.03 MiB
+  200 ms 20/20    125 ms 20/20    80 ms 20/20    40 ms 20/20    15 ms 17/20
+FinalPaced.csv
+  load_10000            1x  median  95.212 ms
+  cold_open             1x  median 136.621 ms
+  open                 36x  median  18.714 ms  p95  21.554 ms
+  present              36x  median  14.434 ms  p95  15.572 ms
+  search_ui            36x  median  17.149 ms  p95  20.224 ms
+  capture_and_open     12x  median  22.379 ms  p95  37.896 ms
+  reopen_after_idle     1x  median  41.611 ms
+  pre_fixture             6.95 MiB
+  after_fixture           8.05 MiB
+  ready                  21.27 MiB
+  hidden CPU             0.352% of one core
+  open                   35.09 MiB
+  after_36               35.33 MiB
+  after_36 CPU           0.422% of one core
+  after_panel_release    34.19 MiB
+  mutation_0             36.05 MiB
+  mutation_5             36.49 MiB
+  mutation_11            36.58 MiB
+  before_clear           35.50 MiB
+  after_clear            35.77 MiB
+  after_image_saved      38.17 MiB
+  image_preview          46.53 MiB
+  after_image_paste      51.52 MiB
+  after_pool             51.27 MiB
+  closed                 46.24 MiB
+  after_use CPU          0.339% of one core
+  settled                46.22 MiB
+  after_repeats          49.41 MiB
+  200 ms 20/20    125 ms 20/20    80 ms 20/20    40 ms 20/20    15 ms 18/20

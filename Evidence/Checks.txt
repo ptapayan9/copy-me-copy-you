@@ -1,0 +1,8 @@
+PASS storage • encrypted reopen, wrong key, pins, Unicode and long text, full image, pruning, rollback, delete, clear, paste policy
+PASS large copies • 1 MiB boundaries, 8 MiB text round trip, duplicate, reopen, incomplete content refusal, cascading deletion
+PASS private pasteboard • copy, type priority, exact PNG, own write, exclusions, pause
+PASS AppKit • panel, image, code, results, keyboard navigation, paste/copy/pin handlers, dismissal
+Display maximum refresh rate: 120 Hz
+⌘⇧V registration: available
+PASS process-local Carbon hotkey delivery
+PASS controller • consent, denied/ask to allowed, timer, search, pin, exact text/image, clipboard race, pressure, persisted pause, deletion

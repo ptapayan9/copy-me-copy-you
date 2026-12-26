@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleName</key><string>Copy Me Copy You</string>
+    <key>CFBundleDisplayName</key><string>Copy Me Copy You</string>
+    <key>CFBundleExecutable</key><string>Point</string>
+    <key>CFBundleIdentifier</key><string>dev.copyme.copyyou</string>
+    <key>CFBundleIconFile</key><string>Point.icns</string>
+    <key>CFBundlePackageType</key><string>APPL</string>
+    <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
+    <key>CFBundleShortVersionString</key><string>0.1.0</string>
+    <key>CFBundleVersion</key><string>1</string>
+    <key>CFBundleDevelopmentRegion</key><string>en</string>
+    <key>LSUIElement</key><true/>
+    <key>LSMinimumSystemVersion</key><string>15.4</string>
+    <key>NSHighResolutionCapable</key><true/>
+    <key>NSPrincipalClass</key><string>NSApplication</string>
+    <key>NSAccessibilityUsageDescription</key><string>Optional. Send Command-V to the app you just left when you select a saved copy.</string>
+</dict>
+</plist>

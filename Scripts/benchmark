@@ -1,0 +1,31 @@
+#!/bin/zsh
+set -euo pipefail
+cd "${0:A:h:h}"
+export PATH="$HOME/.blood/bin:$PATH"
+mkdir -p build
+root="$(mktemp -d "$PWD/build/comparison.XXXXXX")"
+out="${1:-$root/results}"
+mkdir -p "$out"
+for mode in first current; do
+    dir="$root/$mode"
+    mkdir -p "$dir/Mac"
+    cp -R Engine "$dir/"
+    cp Mac/{Contents,Vault,History}.swift "$dir/Mac/"
+    if [[ "$mode" == first ]]; then
+        patch -s -d "$dir" -p1 < Tests/FirstSearch.patch
+    fi
+    (cd "$dir/Engine" && blood build point --release --emit staticlib --emit-header ../Point.h -o ../libPoint.a)
+    xcrun swiftc -swift-version 5 -D MEASURE -O -whole-module-optimization -target arm64-apple-macosx15.4 \
+        -module-cache-path build/ModuleCache -import-objc-header "$dir/Point.h" "$dir"/Mac/*.swift \
+        Tests/{HistoryChecks,Benchmark,Measure}.swift "$dir/libPoint.a" -o "$dir/measure"
+done
+for seed in 73 91483; do
+    i=0
+    for mode in first current current first; do
+        i=$((i+1))
+        tag="${seed}-${i}-$mode"
+        echo "Measuring $tag"
+        "$root/$mode/measure" "$out/$tag.csv" "$seed" "$mode" >"$out/$tag.log"
+    done
+done
+python3 Scripts/summarize.py "$out" | tee "$out/summary.txt"

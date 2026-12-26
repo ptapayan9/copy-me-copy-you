@@ -1,0 +1,105 @@
+--- a/Mac/Vault.swift
++++ b/Mac/Vault.swift
+@@ -89,7 +89,6 @@
+ }
+ 
+ final class Vault {
+-    private static let chunkSize = 1_048_576
+     private let db: OpaquePointer
+     private let aes: SymmetricKey
+     private let identity: SymmetricKey
+@@ -127,7 +126,6 @@
+         PRAGMA cache_size=-1024;
+         PRAGMA temp_store=MEMORY;
+         PRAGMA trusted_schema=OFF;
+-        PRAGMA foreign_keys=ON;
+         CREATE TABLE IF NOT EXISTS clips(
+             id INTEGER PRIMARY KEY AUTOINCREMENT,
+             sequence INTEGER UNIQUE NOT NULL,
+@@ -138,12 +136,6 @@
+             summary BLOB NOT NULL,
+             content BLOB NOT NULL
+         );
+-        CREATE TABLE IF NOT EXISTS parts(
+-            clip INTEGER NOT NULL REFERENCES clips(id) ON DELETE CASCADE,
+-            part INTEGER NOT NULL,
+-            payload BLOB NOT NULL,
+-            PRIMARY KEY(clip, part)
+-        ) WITHOUT ROWID;
+         """)
+     }
+     deinit { sqlite3_close(db) }
+@@ -183,51 +175,11 @@
+             try consume(Item(id: q.integer(0), stamp: stamp, pinned: q.integer(3) != 0, size: size, summary: summary))
+         }
+     }
+-    private func context(_ fingerprint: Data, _ size: Int, _ index: Int) -> Data {
+-        var tag = fingerprint
+-        withUnsafeBytes(of: UInt64(size).bigEndian) { tag.append(contentsOf: $0) }
+-        withUnsafeBytes(of: UInt64(index).bigEndian) { tag.append(contentsOf: $0) }
+-        return tag
+-    }
+-    private func storeParts(_ bytes: Data, id: UInt64, fingerprint: Data) throws {
+-        let q = try Statement(db, "INSERT INTO parts(clip, part, payload) VALUES(?,?,?)")
+-        try q.number(1, id)
+-        for (index, offset) in stride(from: 0, to: bytes.count, by: Self.chunkSize).enumerated() {
+-            let start = bytes.startIndex + offset
+-            let part = bytes[start..<min(bytes.endIndex, start + Self.chunkSize)]
+-            try q.number(2, UInt64(index))
+-            try q.bytes(3, seal(part, context(fingerprint, bytes.count, index), 3))
+-            try q.next()
+-            try q.reset()
+-        }
+-    }
+-    private func readParts(_ id: UInt64, size: Int, fingerprint: Data) throws -> Data {
+-        let q = try Statement(db, "SELECT part, payload FROM parts WHERE clip=? ORDER BY part")
+-        try q.number(1, id)
+-        var result = Data()
+-        result.reserveCapacity(size)
+-        var index = 0
+-        while try q.next() {
+-            guard result.count < size, try q.integer(0) == UInt64(index) else { throw PointError.damaged }
+-            let part = try open(q.blob(1, limit: Self.chunkSize + 64), context(fingerprint, size, index), 3)
+-            guard part.count == min(Self.chunkSize, size - result.count) else { throw PointError.damaged }
+-            result.append(part)
+-            index += 1
+-        }
+-        guard result.count == size else { throw PointError.damaged }
+-        return result
+-    }
+     func load(_ id: UInt64) throws -> Data {
+-        let q = try Statement(db, "SELECT fingerprint, size, length(content), content FROM clips WHERE id=?")
++        let q = try Statement(db, "SELECT fingerprint, content FROM clips WHERE id=?")
+         try q.number(1, id)
+         guard try q.next() else { throw PointError.changed }
+-        let fingerprint = try q.blob(0, limit: 32)
+-        let size = try q.integer(1)
+-        guard size > 0, size <= Capture.maxBytes else { throw PointError.damaged }
+-        if try q.integer(2) == 0 { return try readParts(id, size: Int(size), fingerprint: fingerprint) }
+-        let data = try open(q.blob(3, limit: Int(size) + 64), fingerprint, 2)
+-        guard data.count == size else { throw PointError.damaged }
+-        return data
++        return try open(q.blob(1, limit: Int(Capture.maxBytes) + 64), q.blob(0, limit: 32), 2)
+     }
+     func insert(_ clip: Capture, stamp: UInt64) throws -> (item: Item, duplicate: UInt64?) {
+         var hasher = HMAC<SHA256>(key: identity)
+@@ -251,17 +203,14 @@
+             try move.next()
+             return (Item(id: previous, stamp: stamp, pinned: pinned != 0, size: size, summary: clip.summary), previous)
+         }
+-        let split = clip.bytes.count > Self.chunkSize && sqlite3_get_autocommit(db) == 0
+-        let body = split ? "zeroblob(0)" : "?"
+-        let q = try Statement(db, "INSERT INTO clips(sequence,fingerprint,stamp,pin,size,summary,content) VALUES((SELECT IFNULL(MAX(sequence),0)+1 FROM clips),?,?,0,?,?,\(body))")
++        let q = try Statement(db, "INSERT INTO clips(sequence,fingerprint,stamp,pin,size,summary,content) VALUES((SELECT IFNULL(MAX(sequence),0)+1 FROM clips),?,?,0,?,?,?)")
+         try q.bytes(1, fingerprint)
+         try q.number(2, stamp)
+         try q.number(3, size)
+         try q.bytes(4, summary)
+-        if !split { try q.bytes(5, seal(clip.bytes, fingerprint, 2)) }
++        try q.bytes(5, seal(clip.bytes, fingerprint, 2))
+         try q.next()
+         let id = UInt64(sqlite3_last_insert_rowid(db))
+-        if split { try storeParts(clip.bytes, id: id, fingerprint: fingerprint) }
+         return (Item(id: id, stamp: stamp, pinned: false, size: size, summary: clip.summary), nil)
+     }
+     func pin(_ id: UInt64, value: Bool) throws {

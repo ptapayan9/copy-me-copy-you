@@ -1,0 +1,16 @@
+#!/bin/zsh
+set -euo pipefail
+cd "${0:A:h:h}"
+(cd build && shasum -a 256 -c SHA256SUMS)
+point="$(mktemp -d "${TMPDIR:-/private/tmp}/point-volume.XXXXXX")"
+disk=build/Copy-Me-Copy-You.dmg
+application="Copy Me Copy You.app"
+hdiutil attach -readonly -nobrowse -mountpoint "$point" "$disk"
+trap 'hdiutil detach "$point"' EXIT
+test "$(readlink "$point/Applications")" = /Applications
+cmp "$point/Start Here.txt" Setup.txt
+codesign --verify --strict --verbose=2 "$point/$application"
+for file in Info.plist MacOS/Point Resources/Point.icns; do
+    cmp "$point/$application/Contents/$file" "build/$application/Contents/$file"
+done
+echo "PASS read-only disk image, app executable, icon, metadata, guide and Applications shortcut"

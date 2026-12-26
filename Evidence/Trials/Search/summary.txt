@@ -1,0 +1,16 @@
+Seed 73 • all 2160 records agree across four passes
+Rows  Task              First p50    Final p50     Ratio       First p95    Final p95    ns/search
+10000 batch_blank          32426.6        16.9    1915.90×       33190.1        18.2
+10000 batch_fresh         101899.2     62860.4       1.62×      106574.5     65205.2
+10000 batch_revisit       119800.5        35.7    3357.52×      125635.4        38.0
+50000 batch_blank         161473.4        15.9   10163.55×      166023.4        16.7
+50000 batch_fresh         493156.5    309712.8       1.59×      499780.2    322113.0
+50000 batch_revisit       549173.2        32.8   16736.71×      575972.4        34.9
+Seed 91483 • all 2160 records agree across four passes
+Rows  Task              First p50    Final p50     Ratio       First p95    Final p95    ns/search
+10000 batch_blank          32799.7        18.2    1799.71×       33393.2        18.2
+10000 batch_fresh         106800.5     62144.8       1.72×      109527.1     65945.3
+10000 batch_revisit       119033.1        36.7    3241.75×      131380.7        40.6
+50000 batch_blank         161580.0        18.8    8617.60×      164622.9        19.3
+50000 batch_fresh         506734.1    322402.1       1.57×      535491.7    330534.4
+50000 batch_revisit       552071.4        35.9   15361.99×      624013.0        37.0

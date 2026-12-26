@@ -1,0 +1,45 @@
+#!/bin/zsh
+set -euo pipefail
+cd "${0:A:h:h}"
+Scripts/compile app
+name="Copy Me Copy You"
+work="$(mktemp -d "${TMPDIR:-/private/tmp}/point-package.XXXXXX")"
+stage="$work/distribution"
+check="$work/check"
+dest="$stage/$name.app"
+mkdir -p "$dest/Contents/MacOS" "$dest/Contents/Resources" build/Point.iconset
+cp build/Point "$dest/Contents/MacOS/"
+cp Mac/Info.plist "$dest/Contents/"
+cp Setup.txt "$stage/Start Here.txt"
+for side in 16 32 128 256 512; do
+    for scale in 1 2; do
+        dim=$((side*scale))
+        filename="icon_${side}x${side}"
+        if [[ $scale == 2 ]]; then filename+='@2x'; fi
+        sips -z "$dim" "$dim" Artwork/Point.png --out "build/Point.iconset/$filename.png" >/dev/null
+    done
+done
+iconutil -c icns build/Point.iconset -o "$dest/Contents/Resources/Point.icns"
+plutil -lint "$dest/Contents/Info.plist"
+codesign --force --options runtime --sign - --timestamp=none "$dest"
+codesign --verify --strict --verbose=2 "$dest"
+if [[ -e "build/$name.app" ]]; then
+    mv "build/$name.app" "$work/previous.app"
+fi
+ditto "$dest" "build/$name.app"
+ditto -c -k --sequesterRsrc "$stage" build/Copy-Me-Copy-You.zip
+mkdir -p "$check"
+ditto -x -k build/Copy-Me-Copy-You.zip "$check"
+codesign --verify --strict --verbose=2 "$check/$name.app"
+cmp "$dest/Contents/MacOS/Point" "$check/$name.app/Contents/MacOS/Point"
+cmp "$stage/Start Here.txt" "$check/Start Here.txt"
+if [[ ${1:-} == --dmg ]]; then
+    ln -s /Applications "$stage/Applications"
+    hdiutil create -ov -format UDZO -fs HFS+ -volname "$name" -srcfolder "$stage" build/Copy-Me-Copy-You.dmg
+    hdiutil verify build/Copy-Me-Copy-You.dmg
+fi
+(cd build && shasum -a 256 Copy-Me-Copy-You.zip "$name.app/Contents/MacOS/Point" > SHA256SUMS)
+if [[ ${1:-} == --dmg ]]; then
+    (cd build && shasum -a 256 Copy-Me-Copy-You.dmg >> SHA256SUMS)
+fi
+cat build/SHA256SUMS

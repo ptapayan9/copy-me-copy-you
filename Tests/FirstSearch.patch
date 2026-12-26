@@ -1,0 +1,301 @@
+--- a/Engine/History.blood
++++ b/Engine/History.blood
+@@ -11,7 +11,6 @@
+     kind: u32
+     pinned: u32
+     partial: u32
+-    bits: u64 = std.u64.MAX
+ }
+ 
+ priv fn prune(rows: [Row], cutoff: u64, limit: u64, capacity: u64, mut discard: [u64]) -> i32 {
+--- a/Engine/Search.blood
++++ b/Engine/Search.blood
+@@ -12,7 +12,6 @@
+     category: u32 = 0
+     pin: u32 = 0
+     day: u32 = 0
+-    bits: u64 = 0
+ }
+ 
+ priv fn matches_kind(kind: u32, filter: u32) -> bool {
+@@ -22,20 +21,6 @@
+ priv fn token(data: [u8], start: u64, end: u64, key: str) -> bool {
+     start <= end && end <= data.len() && std.bytes.eq_ignore_ascii_case(data, start, end, key)
+ }
+-
+-priv fn grams(bytes: [u8]) -> u64 {
+-    let bits = 0u64
+-    if bytes.len() < 3 { return bits }
+-    for i in 2..bytes.len() {
+-        let key = bytes[i - 2].to_u64() * 253 + bytes[i - 1].to_u64() * 73 + bytes[i].to_u64() * 17
+-        bits = bits | (1u64 << ((key ^ (key >> 6)) & 63))
+-        if bits == std.u64.MAX { break }
+-    }
+-    bits
+-}
+-
+-@export("point_grams")
+-pub fn signature(bytes: [u8]) -> u64 { grams(bytes) }
+ 
+ priv fn parse(text: [u8]) -> Query {
+     let q = Query { words: [] }
+@@ -56,7 +41,6 @@
+             else {
+                 let source = j - i > 4 && token(text, i, i + 4, "app:")
+                 let begin = if source { i + 4 } else { i }
+-                q.bits = q.bits | grams(text[begin..j])
+                 q.words.push(Term { begin, end: j, source })
+             }
+         }
+@@ -82,7 +66,6 @@
+ }
+ 
+ priv fn eligible(r: Row, q: Query, category: u32, today: u64, yesterday: u64) -> bool {
+-    if (r.bits & q.bits) != q.bits { return false }
+     if category == 7 {
+         if r.pinned == 0 { return false }
+     } else if !matches_kind(r.kind, category) { return false }
+@@ -95,10 +78,8 @@
+ priv fn match_terms(r: Row, data: [u8], query: [u8], q: Query) -> u32 {
+     let a = r.start.to_u64()
+     let b = r.body.to_u64()
+-    let end = r.end.to_u64()
+-    let extra = if r.partial == 2 { 128u64 } else { 0u64 }
+-    if a > b || b + extra > end || end > data.len() { return 0 }
+-    let c = end - extra
++    let c = r.end.to_u64()
++    if a > b || b > c || c > data.len() { return 0 }
+     let verdict = 1u32
+     for term in q.words {
+         let word = query[term.begin..term.end]
+@@ -106,7 +87,6 @@
+             if term.source { return 0 }
+             if !contains(data[b..c], word) {
+                 if r.partial == 0 { return 0 }
+-                if r.partial == 2 && !possible(data[c..end], word) { return 0 }
+                 verdict = 2
+             }
+         }
+@@ -171,43 +151,3 @@
+     assert contains(std.bytes.of_str("a☁️b🧤"), std.bytes.of_str("🧤"))
+     assert !contains(std.bytes.of_str("end"), std.bytes.of_str("ends"))
+ }
+-
+-priv fn position(bytes: [u8], i: u64) -> u64 {
+-    let seed = bytes[i-2].to_u64() * 65536 + bytes[i-1].to_u64() * 256 + bytes[i].to_u64()
+-    ((seed * 2654435761u64) >> 22) & 1023
+-}
+-
+-priv fn fill_sketch(data: [u8], mut dst: [u8]) -> bool {
+-    if dst.len() != 128 || data.len() < 3 { return false }
+-    for byte in mut dst { byte = 0 }
+-    for i in 2..data.len() {
+-        let bit = position(data, i)
+-        let j = bit >> 3
+-        dst[j] = dst[j] | (1u8 << (bit & 7).to_u8())
+-    }
+-    true
+-}
+-
+-priv fn possible(sketch: [u8], word: [u8]) -> bool {
+-    if sketch.len() != 128 || word.len() < 3 { return true }
+-    for i in 2..std.num.min(word.len(), 32u64) {
+-        let bit = position(word, i)
+-        if (sketch[bit >> 3] & (1u8 << (bit & 7).to_u8())) == 0 { return false }
+-    }
+-    true
+-}
+-
+-@export("point_sketch")
+-pub fn sketch(data: [u8], mut out: [u8]) -> bool { fill_sketch(data, mut out) }
+-
+-test "long text sketch can rule out misses but preserves every real substring" {
+-    let text = std.bytes.of_str("the quick brown fox jumps over the lazy dog 🧤 東京")
+-    let mask = Vec.filled(128, 255u8)
+-    assert fill_sketch(text, mut mask)
+-    for start in 0..text.len() {
+-        for end in start..=text.len() {
+-            assert possible(mask, text[start..end])
+-        }
+-    }
+-    assert !possible(mask, std.bytes.of_str("absent string"))
+-}
+--- a/Mac/History.swift
++++ b/Mac/History.swift
+@@ -45,78 +45,46 @@
+     private(set) var data: [UInt8] = []
+     private(set) var totalBytes: UInt64 = 0
+     private var discarded = 0
+-    private struct Page {
+-        let text: String
+-        let scope: Scope
+-        let today: UInt64
+-        let hits: [UInt32]
+-    }
+-    private var pages: [Page] = []
+-    private var nextPage = 0
+-    private func invalidate() {
+-        pages.removeAll(keepingCapacity: true)
+-        nextPage = 0
+-    }
+     static func descriptor(_ item: Item) -> point_Row {
+         point_Row(id: item.id, stamp: item.stamp, cost: item.size, start: 0, body: 0, end: 0, kind: item.summary.kind.rawValue,
+-                  pinned: item.pinned ? 1 : 0, partial: item.summary.partial ? 1 : 0, bits: .max)
++                  pinned: item.pinned ? 1 : 0, partial: item.summary.partial ? 1 : 0)
+     }
+-    private static func pack(_ item: Item, _ text: String, into buffer: inout [UInt8], full: Bool = false) -> point_Row {
++    private static func pack(_ item: Item, _ text: String, into buffer: inout [UInt8]) -> point_Row {
+         var r = descriptor(item)
+         r.start = UInt32(buffer.count)
+         buffer.append(contentsOf: fold(item.summary.source).utf8)
+         r.body = UInt32(buffer.count)
+         buffer.append(contentsOf: fold(text).utf8)
+-        if full { r.partial = 0 }
+-        if r.partial != 0, let sketch = item.summary.sketch, sketch.count == 128 {
+-            buffer.append(contentsOf: sketch)
+-            r.partial = 2
+-        }
+         r.end = UInt32(buffer.count)
+-        if r.partial == 0 {
+-            let offset = Int(r.start)
+-            r.bits = buffer.withUnsafeBufferPointer { point_grams($0.baseAddress?.advanced(by: offset), $0.count - offset) }
+-            if blood_last_trap_code() != 0 { r.bits = .max }
+-        }
+         return r
+     }
+     func append(_ item: Item) {
+-        invalidate()
+         items.append(item)
+         rows.append(Self.pack(item, item.summary.snippet, into: &data))
+         totalBytes += item.size
+     }
+     func setPin(_ index: Int, value: Bool) {
+-        invalidate()
+         items[index].pinned = value
+         rows[index].pinned = value ? 1 : 0
+     }
+     func remove(_ ids: [UInt64]) {
+         if ids.isEmpty { return }
+-        invalidate()
+-        if ids.count == 1, let i = rows.firstIndex(where: { $0.id == ids[0] }) {
+-            let row = rows.remove(at: i)
+-            items.remove(at: i)
+-            discarded += Int(row.end - row.start)
+-            totalBytes -= row.cost
+-        } else {
+-            let deleted = Set(ids)
+-            var write = 0
+-            for i in rows.indices {
+-                if deleted.contains(rows[i].id) {
+-                    discarded += Int(rows[i].end - rows[i].start)
+-                    totalBytes -= rows[i].cost
+-                } else {
+-                    if write != i {
+-                        rows[write] = rows[i]
+-                        items[write] = items[i]
+-                    }
+-                    write += 1
++        let deleted = Set(ids)
++        var write = 0
++        for i in rows.indices {
++            if deleted.contains(rows[i].id) {
++                discarded += Int(rows[i].end - rows[i].start)
++                totalBytes -= rows[i].cost
++            } else {
++                if write != i {
++                    rows[write] = rows[i]
++                    items[write] = items[i]
+                 }
++                write += 1
+             }
+-            rows.removeLast(rows.count - write)
+-            items.removeLast(items.count - write)
+         }
++        rows.removeLast(rows.count - write)
++        items.removeLast(items.count - write)
+         if discarded > min(data.count / 4, 524_288) {
+             var fresh: [UInt8] = []
+             fresh.reserveCapacity(data.count - discarded)
+@@ -144,22 +112,6 @@
+         return discarded
+     }
+     func search(_ query: String, scope: Scope, day: Day, load: (UInt64) throws -> Data) throws -> Results {
+-        for page in pages where page.scope == scope && page.today == day.today && page.text == query {
+-            return Results(items: items, hits: page.hits, totalBytes: totalBytes)
+-        }
+-        let result = try scan(query, scope: scope, day: day, load: load)
+-        if query.utf8.count <= 256 {
+-            let page = Page(text: query, scope: scope, today: day.today, hits: result.hits)
+-            if pages.count < 6 {
+-                pages.append(page)
+-            } else {
+-                pages[nextPage] = page
+-                nextPage = (nextPage + 1) % pages.count
+-            }
+-        }
+-        return result
+-    }
+-    func scan(_ query: String, scope: Scope, day: Day, load: (UInt64) throws -> Data) throws -> Results {
+         let word = Array(fold(query).utf8)
+         var hits = [UInt32](repeating: 0, count: rows.count)
+         let n = point_search(rows, rows.count, data, data.count, word, word.count, scope.rawValue, day.today, day.yesterday, &hits, hits.count)
+@@ -172,7 +124,8 @@
+                 let item = items[Int(index)]
+                 let full = try load(item.id)
+                 var bytes: [UInt8] = []
+-                var r = Self.pack(item, String(decoding: full, as: UTF8.self), into: &bytes, full: true)
++                var r = Self.pack(item, String(decoding: full, as: UTF8.self), into: &bytes)
++                r.partial = 0
+                 var match: UInt32 = 0
+                 let count = point_search(&r, 1, bytes, bytes.count, word, word.count, scope.rawValue, day.today, day.yesterday, &match, 1)
+                 guard blood_last_trap_code() == 0, count >= 0 else { throw PointError.engine }
+@@ -206,9 +159,8 @@
+     }
+     @discardableResult func add(_ clip: Capture, at now: Date = Date()) throws -> Item {
+         let stamp = UInt64(now.timeIntervalSince1970)
+-        let indexed = clip.indexed()
+         let (item, discard) = try vault.transaction { () -> (Item, [UInt64]) in
+-            let (item, duplicate) = try vault.insert(indexed, stamp: stamp)
++            let (item, duplicate) = try vault.insert(clip, stamp: stamp)
+             var prune = try index.evictions(at: stamp, limits: limits, inserting: item, replacing: duplicate)
+             try vault.erase(prune)
+             if let duplicate { prune.append(duplicate) }
+--- a/Mac/Contents.swift
++++ b/Mac/Contents.swift
+@@ -33,7 +33,6 @@
+     let bundle: String
+     let snippet: String
+     let partial: Bool
+-    var sketch: Data? = nil
+     var width = 0
+     var height = 0
+     var title: String {
+@@ -71,27 +70,13 @@
+         guard size > 0 else { throw PointError.unsupported }
+         guard size <= maxText else { throw PointError.tooLarge }
+         let bytes = Data(string.utf8)
+-        var boundary = min(bytes.count, 1024)
+-        while boundary < bytes.count && bytes[boundary] & 0xc0 == 0x80 { boundary -= 1 }
+-        let head = String(decoding: bytes.prefix(boundary), as: UTF8.self)
++        let head = String(decoding: bytes.prefix(1024), as: UTF8.self)
+         let kind = file ? Kind.file : head.utf8.withContiguousStorageIfAvailable {
+             Kind(rawValue: point_classify($0.baseAddress, $0.count)) ?? .text
+         } ?? .text
+         let summary = Summary(kind: kind, format: file ? "public.file-url" : "public.utf8-plain-text", source: source,
+                               bundle: bundle, snippet: head, partial: size > 1024)
+         return Capture(summary: summary, bytes: bytes)
+-    }
+-
+-    func indexed() -> Capture {
+-        guard summary.partial && bytes.count <= 65_536 else { return self }
+-        var descriptor = summary
+-        let normalized = fold(String(decoding: bytes, as: UTF8.self))
+-        var sketch = [UInt8](repeating: 0, count: 128)
+-        let success = normalized.utf8.withContiguousStorageIfAvailable {
+-            point_sketch($0.baseAddress, $0.count, &sketch, sketch.count)
+-        }
+-        if success == true { descriptor.sketch = Data(sketch) }
+-        return Capture(summary: descriptor, bytes: bytes)
+     }
+ 
+     static func image(_ data: Data, format: String, source: String, bundle: String = "") throws -> Capture {

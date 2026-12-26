@@ -1,0 +1,13 @@
+#!/bin/zsh
+set -euo pipefail
+cd "${0:A:h:h}"
+mkdir -p build
+export PATH="$HOME/.blood/bin:$PATH"
+(cd Engine && blood build point --release --emit staticlib --emit-header ../build/Point.h -o ../build/libPoint.a)
+typeset -a sources
+case "${1:-app}" in
+    checks) sources=(Mac/*.swift Tests/*.swift); output=build/Checks; flags=(-D CHECKS);;
+    app) sources=(Mac/*.swift); output=build/Point; flags=();;
+    *) exit 2;;
+esac
+xcrun swiftc -warnings-as-errors -swift-version 5 -O -whole-module-optimization -target arm64-apple-macosx15.4 -module-cache-path build/ModuleCache -import-objc-header build/Point.h "${flags[@]}" "${sources[@]}" build/libPoint.a -o "$output"
