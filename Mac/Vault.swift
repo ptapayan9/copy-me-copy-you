@@ -2,14 +2,16 @@ import Foundation
 import SQLite3
 import Security
 import CryptoKit
+import Darwin
 
 enum PointError: LocalizedError {
-    case keychain(OSStatus), locked, database, damaged, budget, engine, tooLarge, unsupported, changed
+    case keychain(OSStatus), locked, storage, database, damaged, budget, engine, tooLarge, unsupported, changed
 
     var errorDescription: String? {
         switch self {
         case .keychain(let code): return "Couldn’t unlock the login keychain (\(code)). Unlock it, then try again."
         case .locked: return "History exists but its key is missing. Restore the original login keychain to continue."
+        case .storage: return "History needs a private folder owned by this account. Check permissions and remove any links to other locations."
         case .database: return "Couldn’t update local history. Check free space and folder permissions."
         case .damaged: return "Couldn’t verify an encrypted entry. The original history was left in place."
         case .budget: return "History is full. Unpin or remove items to make space."
@@ -96,22 +98,62 @@ final class Vault {
     private let encoder = JSONEncoder()
     private let decoder = JSONDecoder()
 
+    static func canonicalParent(_ url: URL) throws -> URL {
+        guard let path = realpath(url.path, nil) else { throw PointError.storage }
+        defer { free(path) }
+        return URL(fileURLWithPath: String(cString: path), isDirectory: true)
+    }
     static func open() throws -> Vault {
-        var dir = try FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
-            .appendingPathComponent("Copy Me Copy You", isDirectory: true)
-        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        let support = try FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
+        let dir = try canonicalParent(support).appendingPathComponent("Copy Me Copy You", isDirectory: true)
+        return try open(in: dir, keySource: LoginKey.get)
+    }
+
+    static func open(in location: URL, keySource: (Bool) throws -> SymmetricKey) throws -> Vault {
+        var dir = location
+        guard mkdir(dir.path, 0o700) == 0 || errno == EEXIST else { throw PointError.storage }
+        let folder = Darwin.open(dir.path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
+        guard folder >= 0 else { throw PointError.storage }
+        defer { Darwin.close(folder) }
+        var info = stat()
+        guard fstat(folder, &info) == 0, info.st_uid == geteuid(), fchmod(folder, 0o700) == 0 else {
+            throw PointError.storage
+        }
+        func protect(_ name: String) throws -> Bool {
+            let fd = openat(folder, name, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC)
+            guard fd >= 0 else {
+                if errno == ENOENT { return false }
+                throw PointError.storage
+            }
+            defer { Darwin.close(fd) }
+            var file = stat()
+            guard fstat(fd, &file) == 0, file.st_uid == geteuid(),
+                  file.st_mode & mode_t(S_IFMT) == mode_t(S_IFREG), file.st_nlink == 1,
+                  fchmod(fd, 0o600) == 0 else { throw PointError.storage }
+            return true
+        }
+        let name = "History.sqlite"
+        let exists = try protect(name)
+        for suffix in ["-wal", "-shm", "-journal"] {
+            if try protect(name + suffix), !exists { throw PointError.storage }
+        }
         var attributes = URLResourceValues()
         attributes.isExcludedFromBackup = true
         try dir.setResourceValues(attributes)
-        let path = dir.appendingPathComponent("History.sqlite").path
-        return try Vault(path: path, key: LoginKey.get(create: !FileManager.default.fileExists(atPath: path)))
+        let key = try keySource(!exists)
+        if !exists {
+            let fd = openat(folder, name, O_CREAT | O_EXCL | O_NOFOLLOW | O_RDWR | O_CLOEXEC, 0o600)
+            guard fd >= 0 else { throw PointError.storage }
+            Darwin.close(fd)
+        }
+        return try Vault(path: dir.appendingPathComponent(name).path, key: key)
     }
 
     init(path: String, key: SymmetricKey) throws {
         aes = HKDF<SHA256>.deriveKey(inputKeyMaterial: key, info: Data("point.v1.sealed".utf8), outputByteCount: 32)
         identity = HKDF<SHA256>.deriveKey(inputKeyMaterial: key, info: Data("point.v1.identity".utf8), outputByteCount: 32)
         var handle: OpaquePointer?
-        let flags = SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE | SQLITE_OPEN_NOMUTEX
+        let flags = SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE | SQLITE_OPEN_NOMUTEX | SQLITE_OPEN_NOFOLLOW
         guard sqlite3_open_v2(path, &handle, flags, nil) == SQLITE_OK, let handle else {
             sqlite3_close(handle)
             throw PointError.database
@@ -124,6 +166,7 @@ final class Vault {
         PRAGMA wal_autocheckpoint=256;
         PRAGMA journal_size_limit=4194304;
         PRAGMA synchronous=FULL;
+        PRAGMA secure_delete=ON;
         PRAGMA cache_size=-1024;
         PRAGMA temp_store=MEMORY;
         PRAGMA trusted_schema=OFF;

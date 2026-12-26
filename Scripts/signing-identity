@@ -1,0 +1,18 @@
+#!/bin/zsh
+set -euo pipefail
+team=${APPLE_TEAM_ID:-}
+identities="$(security find-identity -v -p codesigning)"
+if ! grep -q '"Developer ID Application:' <<<"$identities"; then
+    echo "No valid Developer ID Application certificate with private key is available. Public release blocked." >&2
+    exit 1
+fi
+if [[ ! "$team" =~ ^[A-Z0-9]{10}$ ]]; then
+    echo "Set APPLE_TEAM_ID to your 10-character Apple team ID." >&2
+    exit 1
+fi
+match="$(awk -v id="$team" '/"Developer ID Application:/ && index($0, "(" id ")\"") {print $2}' <<<"$identities")"
+if [[ ! "$match" =~ ^[0-9a-fA-F]{40}$ ]]; then
+    echo "Expected exactly one valid Developer ID Application identity for this team." >&2
+    exit 1
+fi
+printf '%s\n' "$match"

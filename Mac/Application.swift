@@ -7,6 +7,10 @@ enum CopyMeCopyYou {
     static func main() {
         let app = NSApplication.shared
         app.setActivationPolicy(.accessory)
+        if MacSystem.needsInstallation(Bundle.main.bundleURL) {
+            MacSystem.explainInstallation()
+            return
+        }
         let delegate = Application()
         app.delegate = delegate
         withExtendedLifetime(delegate) { app.run() }
@@ -30,7 +34,8 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var burstUntil: TimeInterval = 0
     private var expiry: Timer?
     private var loading = false
-    private var suspended = false
+    private var suspensions = Set<Notification.Name>()
+    private var suspended: Bool { !suspensions.isEmpty }
     private var fault: String?
     private var blocked = false
     private var recent: Results?
@@ -117,8 +122,9 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuDelegate {
         worker?.finish()
         NSWorkspace.shared.notificationCenter.removeObserver(self)
     }
-    @objc private func sleeping() {
-        suspended = true
+    @objc func sleeping(_ event: Notification) {
+        guard suspensions.insert(event.name).inserted, suspensions.count == 1 else { return }
+        version += 1
         recent = nil
         timer?.invalidate()
         timer = nil
@@ -126,8 +132,15 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuDelegate {
         controls?.closeWindow()
         releaseViews()
     }
-    @objc private func waking() {
-        suspended = false
+    @objc func waking(_ event: Notification) {
+        let previous: Notification.Name
+        switch event.name {
+        case NSWorkspace.didWakeNotification: previous = NSWorkspace.willSleepNotification
+        case NSWorkspace.screensDidWakeNotification: previous = NSWorkspace.screensDidSleepNotification
+        case NSWorkspace.sessionDidBecomeActiveNotification: previous = NSWorkspace.sessionDidResignActiveNotification
+        default: return
+        }
+        guard suspensions.remove(previous) != nil, !suspended else { return }
         reader?.skipCurrent()
         prune()
         refresh()
@@ -513,7 +526,7 @@ final class Application: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 palette?.hide()
                 if paste && !testing {
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.045) { [weak self] in
-                        guard let self, version == session + 1, board.changeCount == written else { return }
+                        guard let self, !suspended, permitted, version == session + 1, board.changeCount == written else { return }
                         if !MacSystem.paste(into: destination, board: board, stamp: written) {
                             fault = "Copied. Press ⌘V to paste."
                             reflect()

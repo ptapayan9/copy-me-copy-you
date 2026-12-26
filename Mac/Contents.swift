@@ -96,7 +96,9 @@ struct Capture {
 
     static func image(_ data: Data, format: String, source: String, bundle: String = "") throws -> Capture {
         guard data.count <= maxBytes else { throw PointError.tooLarge }
-        guard let image = CGImageSourceCreateWithData(data as CFData, [kCGImageSourceShouldCache: false] as CFDictionary),
+        guard Self.formats.contains(NSPasteboard.PasteboardType(format)),
+              let image = CGImageSourceCreateWithData(data as CFData, [kCGImageSourceShouldCache: false] as CFDictionary),
+              let detected = CGImageSourceGetType(image), detected as String == format,
               let info = CGImageSourceCopyPropertiesAtIndex(image, 0, nil) as? [CFString: Any],
               let w = info[kCGImagePropertyPixelWidth] as? Int, let h = info[kCGImagePropertyPixelHeight] as? Int,
               w > 0, h > 0, w <= 65536, h <= 65536, w * h <= 128_000_000 else { throw PointError.unsupported }
@@ -130,7 +132,7 @@ struct Capture {
             guard item.setString(text, forType: .string) else { throw PointError.unsupported }
             if summary.kind == .link && !plain { item.setString(text, forType: .URL) }
         }
-        board.clearContents()
+        board.prepareForNewContents(with: .currentHostOnly)
         guard board.writeObjects([item]) else { throw PointError.changed }
         return board.changeCount
     }

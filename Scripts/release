@@ -1,0 +1,177 @@
+#!/usr/bin/env python3
+import argparse
+import hashlib
+import json
+import os
+from pathlib import Path
+import plistlib
+import re
+import shutil
+import subprocess
+import tempfile
+
+REPO = "ptapayan9/copy-me-copy-you"
+ROOT = Path(__file__).resolve().parent.parent
+DMG = "Copy-Me-Copy-You.dmg"
+SUMS = "SHA256SUMS"
+
+
+def require(ok, message):
+    if not ok:
+        raise SystemExit(message)
+
+
+def out(*args):
+    return subprocess.check_output(args, cwd=ROOT, text=True).strip()
+
+
+def api(endpoint):
+    return json.loads(out("gh", "api", "repos/" + REPO + "/" + endpoint))
+
+
+def current(sha):
+    require(not out("git", "status", "--porcelain"), "Commit or set aside local changes before releasing.")
+    require(out("git", "rev-parse", "HEAD") == sha == api("commits/main")["sha"],
+            "Release from the exact commit on GitHub main.")
+
+
+def lookup(tag):
+    return json.loads(out("gh", "release", "view", tag, "--repo", REPO, "--json",
+                          "databaseId,tagName,targetCommitish,isDraft,isPrerelease,url,assets"))
+
+
+def validate(release, tag, sha, preview, files, draft=True):
+    require(release["tagName"] == tag and release["targetCommitish"] == sha
+            and release["isDraft"] is draft and release["isPrerelease"] is preview, "Unexpected release state.")
+    assets = release["assets"]
+    require(len(assets) == len(files) and {a["name"] for a in assets} == set(files),
+            "Unexpected release files. Check the draft.")
+    for asset in assets:
+        data = files[asset["name"]]
+        require(asset["size"] == len(data), "Unexpected release asset size.")
+        if asset.get("digest"):
+            require(asset["digest"] == "sha256:" + hashlib.sha256(data).hexdigest(), "GitHub digest mismatch.")
+
+
+def verify_download(tag, files):
+    with tempfile.TemporaryDirectory() as folder:
+        subprocess.run(["gh", "release", "download", tag, "--repo", REPO, "--dir", folder,
+                        *[v for name in files for v in ("--pattern", name)]], check=True)
+        for name, content in files.items():
+            path = Path(folder) / name
+            require(not path.is_symlink() and path.read_bytes() == content, f"Download mismatch for {name}")
+    print("PASS downloaded release files match the locally verified bytes.")
+
+
+def asset_ids(release):
+    return {a["name"]: a["id"] for a in release["assets"]}
+
+
+def verify_latest(files):
+    base = f"https://github.com/{REPO}/releases/latest/download/"
+    for name, content in files.items():
+        body = subprocess.check_output(["curl", "--disable", "--fail", "--silent", "--show-error", "--location",
+                                        "--proto", "=https", "--proto-redir", "=https", "--max-time", "90",
+                                        "--retry", "3", base + name])
+        require(body == content, "Public download mismatch for " + name)
+
+
+def readme_link():
+    readme = ROOT / "README.md"
+    base = f"https://github.com/{REPO}/releases/latest/download/"
+    block = (f"<!-- release-link -->\n### [↓ Download for Mac]({base}{DMG})\n\n"
+             f"Apple silicon · macOS 15.4+ · [SHA-256 checksum]({base}{SUMS})\n<!-- /release-link -->")
+    updated, n = re.subn(r"<!-- release-link -->.*?<!-- /release-link -->", block, readme.read_text(), flags=re.S)
+    require(n == 1, "README download section is missing or duplicated.")
+    readme.write_text(updated)
+
+
+def build(source, sha, preview):
+    def run(*args, cwd=source):
+        subprocess.run(args, cwd=cwd, check=True)
+
+    archive = source.parent / "source.tar"
+    run("git", "archive", "-o", archive, sha, cwd=ROOT)
+    run("tar", "-xf", archive)
+    blood = Path.home() / ".blood/bin/blood"
+    run(blood, "test", "--release", cwd=source / "Engine")
+    run("Scripts/compile", "checks")
+    run("./build/Checks", "--gui")
+    run("./build/Checks", "--limits", "build/limits.csv")
+    run("Scripts/package", "--dmg" if preview else "--distribution")
+    if preview:
+        run("Scripts/verify-image")
+        run("python3", "Tests/DistributionChecks.py")
+    return source / "build" / DMG
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Build from GitHub main and verify GitHub release assets.")
+    parser.add_argument("action", choices=["draft", "publish"])
+    args = parser.parse_args()
+    preview = args.action == "draft"
+    if not preview:
+        out("Scripts/signing-identity")
+        out("xcrun", "notarytool", "history", "--keychain-profile",
+            os.environ.get("NOTARY_PROFILE", "copy-me-copy-you-notary"), "--output-format", "json")
+    sha = out("git", "rev-parse", "HEAD")
+    current(sha)
+    info = plistlib.loads((ROOT / "Mac/Info.plist").read_bytes())
+    version, number = info["CFBundleShortVersionString"], info["CFBundleVersion"]
+    require(re.fullmatch(r"\d+\.\d+\.\d+", version) and number.isdigit(), "Invalid release version.")
+    tag = f"v{version}" + (f"-preview.{number}" if preview else "")
+    require(not any(r["ref"] == "refs/tags/" + tag for r in api("git/matching-refs/tags/" + tag)),
+            "The tag already exists. Review it before continuing.")
+    require(not any(r["tag_name"] == tag for r in api("releases?per_page=100")), "This release already exists.")
+    filename = "Copy-Me-Copy-You-Local-Test.dmg" if preview else DMG
+    release_folder = ROOT / "build" / "releases"
+    release_folder.mkdir(parents=True, exist_ok=True)
+    output = Path(tempfile.mkdtemp(prefix=tag + "-", dir=release_folder))
+    with tempfile.TemporaryDirectory() as directory:
+        source = Path(directory) / "source"
+        source.mkdir()
+        disk = build(source, sha, preview)
+        shutil.copyfile(disk, output / filename)
+    data = (output / filename).read_bytes()
+    checksum = hashlib.sha256(data).hexdigest()
+    sums = f"{checksum}  {filename}\n".encode()
+    (output / SUMS).write_bytes(sums)
+    files = {filename: data, SUMS: sums}
+    notes = ("**Maintainer test only. Keep this draft unpublished.** This local build uses an ad hoc "
+             "signature and has no Apple notarization. Make a new signed release with `Scripts/release publish`.\n\n"
+             if preview else "Signed with Developer ID and notarized by Apple.\n\n")
+    notes += (f"Apple silicon · macOS 15.4 or later · Build {number}\n\n"
+              "1. Open the DMG and drag Copy Me Copy You into Applications.\n"
+              "2. Eject the installer. Open the app from Applications and choose **Start history**.\n"
+              "3. Copy text or an image, then press **⌘⇧V**. Automatic paste and login are optional.\n\n"
+              f"SHA-256 of `{filename}`\n\n```text\n{checksum}\n```\n\n"
+              f"[Source](https://github.com/{REPO}/commit/{sha}) · [Benchmarks](https://github.com/{REPO}#benchmarks)")
+    current(sha)
+    command = ["gh", "release", "create", tag, "--repo", REPO, "--draft", "--target", sha,
+               "--title", f"Copy Me Copy You {tag}", "--notes", notes]
+    if preview:
+        command += ["--prerelease", "--latest=false"]
+    subprocess.run([*command, output / filename, output / SUMS], check=True)
+    release = lookup(tag)
+    validate(release, tag, sha, preview, files)
+    verify_download(tag, files)
+    print(f"Verified {tag} · {checksum} · {output}")
+    if preview:
+        print("Draft only. No public release or stable download link was created.")
+        return
+    current(sha)
+    fresh = lookup(tag)
+    validate(fresh, tag, sha, False, files)
+    require(fresh["databaseId"] == release["databaseId"] and asset_ids(fresh) == asset_ids(release),
+            "Draft changed during verification.")
+    subprocess.run(["gh", "release", "edit", tag, "--repo", REPO, "--draft=false", "--latest"], check=True)
+    validate(lookup(tag), tag, sha, False, files, draft=False)
+    require(api("releases/latest")["id"] == release["databaseId"], "Latest release mismatch.")
+    verify_download(tag, files)
+    verify_latest(files)
+    readme_link()
+    print("Verified public release. Review and push the README download link if it changed.")
+
+
+if __name__ == "__main__":
+    main()

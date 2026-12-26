@@ -1,0 +1,18 @@
+#!/bin/zsh
+set -euo pipefail
+target=$1
+identifier=$2
+team=${APPLE_TEAM_ID:-}
+info="$(codesign -d --verbose=4 "$target" 2>&1)"
+if ! grep -q '^Authority=Developer ID Application:' <<<"$info"; then
+    echo "Public release blocked. Developer ID Application signature required for $target." >&2
+    exit 1
+fi
+[[ "$team" =~ ^[A-Z0-9]{10}$ ]] || { echo "Missing or invalid Apple team ID." >&2; exit 1; }
+grep -Fxq "TeamIdentifier=$team" <<<"$info"
+grep -Fxq "Identifier=$identifier" <<<"$info"
+grep -q '^Timestamp=.' <<<"$info"
+codesign --verify --strict --verbose=2 -R="anchor apple generic and certificate leaf[subject.OU] = \"$team\" and identifier \"$identifier\"" "$target"
+if [[ "$identifier" == dev.copyme.copyyou ]]; then
+    grep -Eq '^CodeDirectory .*flags=.*runtime' <<<"$info"
+fi

@@ -10,6 +10,13 @@ enum Runner {
     }
     static func run() throws {
         let args = CommandLine.arguments
+        if args.count == 3 && args[1] == "--installer" {
+            let bundle = URL(fileURLWithPath: args[2], isDirectory: true)
+            try require(MacSystem.needsInstallation(bundle), "read-only installer detection")
+            try require(!MacSystem.needsInstallation(URL(fileURLWithPath: FileManager.default.currentDirectoryPath, isDirectory: true)), "developer build detection")
+            print("PASS install check • read-only installer and writable checkout distinguished")
+            return
+        }
         if args.count == 3 && args[1] == "--limits" {
             try CapacityChecks.run(path: args[2])
             return
@@ -22,7 +29,7 @@ enum Runner {
             try ImageChecks.sample(width).write(to: URL(fileURLWithPath: args[3]), options: .withoutOverwriting)
             return
         }
-        let root = FileManager.default.temporaryDirectory.appendingPathComponent("PointChecks-" + UUID().uuidString)
+        let root = try Vault.canonicalParent(FileManager.default.temporaryDirectory).appendingPathComponent("PointChecks-" + UUID().uuidString)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)
         defer { try? FileManager.default.removeItem(at: root) }
         if args.count == 4 && args[1] == "--image-limits", let width = Int(args[2]) {

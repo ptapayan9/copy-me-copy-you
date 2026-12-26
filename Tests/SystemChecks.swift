@@ -67,6 +67,23 @@ enum SystemChecks {
             }
             replace("First test copy")
             try waitFor("timer capture") { app.count == 1 }
+            app.openHistory()
+            try waitFor("visible before sleep") { app.palette?.results.count == 1 }
+            app.sleeping(Notification(name: NSWorkspace.screensDidSleepNotification))
+            app.sleeping(Notification(name: NSWorkspace.sessionDidResignActiveNotification))
+            app.sleeping(Notification(name: NSWorkspace.willSleepNotification))
+            try require(app.palette == nil, "sleep left history visible")
+            app.waking(Notification(name: NSWorkspace.didWakeNotification))
+            app.waking(Notification(name: NSWorkspace.screensDidWakeNotification))
+            replace("before session resume")
+            app.poll()
+            app.openHistory()
+            try require(app.palette == nil, "session resumed on screen wake alone")
+            app.waking(Notification(name: NSWorkspace.sessionDidBecomeActiveNotification))
+            app.poll()
+            app.openHistory()
+            try waitFor("resume after overlapping suspensions") { app.palette?.results.count == 1 }
+            app.palette?.hide()
             app.toggle()
             replace("private")
             app.poll()
@@ -126,6 +143,6 @@ enum SystemChecks {
             try waitFor("clear") { app.count == 0 }
             try require(board.string(forType: .string) == "ignore after restart", "clear unexpectedly changed clipboard")
         }
-        print("PASS controller • consent, denied/ask to allowed, timer, search, pin, exact text/image, clipboard race, pressure, persisted pause, deletion")
+        print("PASS controller • consent, denied/ask to allowed, overlapping sleep and session changes, timer, search, pin, exact text/image, clipboard race, pressure, persisted pause, deletion")
     }
 }

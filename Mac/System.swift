@@ -42,6 +42,20 @@ final class HotKey {
 }
 
 enum MacSystem {
+    static func needsInstallation(_ location: URL) -> Bool {
+        (try? location.resourceValues(forKeys: [.volumeIsReadOnlyKey]).volumeIsReadOnly) == true
+    }
+    static func explainInstallation() {
+        let dialog = NSAlert()
+        dialog.messageText = "Install Copy Me Copy You first"
+        dialog.informativeText = "This copy is on a read-only disk. Drag the app into Applications, eject the installer, then open the app from Applications. If you already copied it, just eject the installer and open the installed app."
+        dialog.addButton(withTitle: "Show Applications")
+        dialog.addButton(withTitle: "Quit")
+        NSApp.activate(ignoringOtherApps: true)
+        if dialog.runModal() == .alertFirstButtonReturn {
+            NSWorkspace.shared.open(URL(fileURLWithPath: "/Applications", isDirectory: true))
+        }
+    }
     static func settings(accessibility: Bool) {
         let page = accessibility ? "com.apple.preference.security?Privacy_Accessibility" : "com.apple.settings.PrivacySecurity.extension"
         if let link = URL(string: "x-apple.systempreferences:" + page), NSWorkspace.shared.open(link) { return }

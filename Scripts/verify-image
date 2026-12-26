@@ -1,16 +1,32 @@
 #!/bin/zsh
 set -euo pipefail
 cd "${0:A:h:h}"
+[[ $# == 0 || ( $# == 1 && $1 == --distribution ) ]] || { echo "Usage: Scripts/verify-image [--distribution]" >&2; exit 2; }
 (cd build && shasum -a 256 -c SHA256SUMS)
 point="$(mktemp -d "${TMPDIR:-/private/tmp}/point-volume.XXXXXX")"
 disk=build/Copy-Me-Copy-You.dmg
 application="Copy Me Copy You.app"
+if [[ ${1:-} == --distribution ]]; then
+    Scripts/check-signature "build/$application" dev.copyme.copyyou
+    Scripts/check-signature "$disk" dev.copyme.copyyou.installer
+    xcrun stapler validate "$disk"
+    spctl --assess --type open --context context:primary-signature --verbose=4 "$disk"
+fi
+hdiutil verify "$disk"
 hdiutil attach -readonly -nobrowse -mountpoint "$point" "$disk"
 trap 'hdiutil detach "$point"' EXIT
 test "$(readlink "$point/Applications")" = /Applications
 cmp "$point/Start Here.txt" Setup.txt
 codesign --verify --strict --verbose=2 "$point/$application"
-for file in Info.plist MacOS/Point Resources/Point.icns; do
+for file in Info.plist MacOS/Point Resources/Point.icns _CodeSignature/CodeResources; do
     cmp "$point/$application/Contents/$file" "build/$application/Contents/$file"
 done
+python3 Scripts/inspect-package.py "$point"
+if [[ -x build/Checks ]]; then
+    ./build/Checks --installer "$point/$application"
+fi
+if [[ ${1:-} == --distribution ]]; then
+    Scripts/check-signature "$point/$application" dev.copyme.copyyou
+    spctl --assess --type execute --verbose=4 "$point/$application"
+fi
 echo "PASS read-only disk image, app executable, icon, metadata, guide and Applications shortcut"

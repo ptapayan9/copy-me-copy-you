@@ -1,10 +1,12 @@
 COPY ME COPY YOU
-Local preview · Apple silicon · macOS 15.4 or newer
+Apple silicon · macOS 15.4 or newer
 
-1. Drag Copy Me Copy You.app to Applications, then open it there.
+1. Drag Copy Me Copy You.app to Applications. Eject the installer,
+   then open Copy Me Copy You from Applications. If Finder reports
+   the disk is busy, quit any copy opened from the installer first.
    Look for the pointing hand in the menu bar. There is no Dock window.
-   This developer build is ad hoc signed for local use. For distribution
-   to another Mac, use a Developer ID signed and notarized release.
+   Use a Developer ID signed and notarized release for distribution.
+   Keep macOS security checks enabled. Local builds are for testing.
 
 2. Select Start history. Recording begins with your next copy.
    If macOS asks about clipboard access, choose Always Allow for

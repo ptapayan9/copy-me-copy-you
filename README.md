@@ -46,7 +46,9 @@ Comparisons use this project's first working implementation of each operation. T
 
 ## Install locally
 
-After a [local build](#build-and-verify), open `build/Copy-Me-Copy-You.dmg`, drag the app into **Applications**, then eject the installer and launch the copy in Applications. The local build uses an ad hoc signature. The ZIP includes the same app and a [Start Here guide](Setup.txt).
+Open the DMG, drag the app into **Applications**, then eject the installer and launch the copy in Applications. Opening the app on a read-only disk shows installation instructions before history can start.
+
+Developers can [build locally](#build-and-verify) to create `build/Copy-Me-Copy-You.dmg` and a ZIP with a [Start Here guide](Setup.txt). Those builds use an ad hoc signature. Keep Gatekeeper enabled. See [release verification](RELEASING.md#check-a-public-download) for the public installer.
 
 If Finder says the disk is in use, choose **Quit Copy Me Copy You** from the pointing-hand menu, eject the disk and reopen the app from Applications. You can use the installed app without keeping the disk mounted.
 
@@ -80,7 +82,8 @@ Choose **Copy Image** or use a screenshot copied to the clipboard to keep actual
 - Known password managers, concealed, transient and auto-generated types are excluded. Source attribution is best effort. Ordinary unmarked credentials can be saved. **Pause Recording** before handling secrets. Resume skips the current clipboard.
 - The default limits are 30 days, 10,000 entries, and 2 GiB of original payloads. The on-disk database, indexes and journal add overhead. Changing the limits can prune old entries. Pins consume capacity. When pins occupy the budget, new captures can fail. One copy can contain up to 8 MiB of text or 64 MiB of image data, with a 128 megapixel image limit.
 - The panel shows up to 64 KiB of selected text. Copy restores the complete accepted item. History only covers clipboard changes observed while running. Very fast overwrites can be missed. Clearing history also removes pins, while leaving the current macOS clipboard and other clipboard histories alone.
-- No cloud account, network lookup, telemetry, screen recording or input monitoring is used. The system clipboard may separately participate in Apple's Universal Clipboard.
+- No cloud account, network lookup, telemetry, screen recording or input monitoring is used. The app requests [current Mac only](https://developer.apple.com/documentation/appkit/nspasteboard/contentsoptions/currenthostonly) when restoring an item. Other apps' original copies can still participate in Universal Clipboard.
+- History uses owner-only file permissions. Recording stops on system sleep, display sleep and user session deactivation. The app waits for all three to clear, then skips the clipboard contents from the inactive period.
 
 ## Build and verify
 
@@ -98,6 +101,7 @@ Scripts/benchmark-images build/images
 ./build/Checks --gui --profile build/Paced.csv
 Scripts/package --dmg
 Scripts/verify-image
+python3 Tests/DistributionChecks.py
 ```
 
 GUI tests briefly show synthetic panels and register and release the shortcut. The tests use private pasteboards, generated keys and disposable databases. Run them in a graphical login session. They never approve permissions or inject keystrokes into another app.
@@ -105,3 +109,4 @@ GUI tests briefly show synthetic panels and register and release the shortcut. T
 - **Blood** owns the search algorithm, content classification, sensitive-copy rules, retention decisions, keyboard boundaries and paste safety policy. The compiler generates a native static library and C header.
 - **Swift and AppKit** provide the application host, windows and menu, pasteboard, system hotkey, permission flow, scheduling, encrypted SQLite adapter and image rendering. Apple CryptoKit and Security handle encryption and key access.
 - [Performance evidence and known gaps](Evidence/Results.md) · [Desktop wallpaper](Artwork/Silver-Point-Desktop.png) · [Icon](Artwork/Point.png) · [Built-in image generation prompts](Artwork/Prompts.md)
+- [Maintainer guide for signing, notarization and GitHub releases](RELEASING.md)

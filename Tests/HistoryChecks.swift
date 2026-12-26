@@ -17,6 +17,14 @@ enum HistoryChecks {
         let secret = "History fixture: 26751E Élan 🧤"
         let original = try Capture.text(secret, source: "Notes")
         let picture = try Capture.image(artwork, format: "public.png", source: "Preview")
+        do {
+            _ = try Capture.image(artwork, format: "public.jpeg", source: "Test")
+            throw CheckFailed(reason: "accepted mismatched image type")
+        } catch PointError.unsupported {}
+        do {
+            _ = try Capture.image(Data("not an image".utf8), format: "public.png", source: "Test")
+            throw CheckFailed(reason: "accepted invalid image data")
+        } catch PointError.unsupported {}
         let long = String(repeating: "x", count: 1022) + "ABCDEF" + String(repeating: "語", count: 8000) + " Yarrow"
         let now = Date()
         do {
@@ -86,6 +94,62 @@ enum HistoryChecks {
         try require(disposition(true, false, 5, 5, true) == 1 && disposition(true, true, 5, 5, false) == 0, "permission and overwrite guards")
         print("PASS storage • encrypted reopen, wrong key, pins, Unicode and long text, full image, pruning, rollback, delete, clear, paste policy")
         try largePayloads(root: root)
+        try privateStorage(root: root)
+    }
+
+    static func privateStorage(root: URL) throws {
+        let folder = root.appendingPathComponent("Private", isDirectory: true)
+        let file = folder.appendingPathComponent("History.sqlite")
+        let key = SymmetricKey(size: .bits256)
+        let manager = FileManager.default
+        func permissions(_ url: URL) throws -> Int {
+            try manager.attributesOfItem(atPath: url.path)[.posixPermissions] as? Int ?? -1
+        }
+        do {
+            let vault = try Vault.open(in: folder) { create in
+                try require(create, "key needed for new database")
+                return key
+            }
+            let history = try History(vault: vault)
+            try history.add(.text("Private fixture", source: "Editor"))
+            try require(permissions(folder) == 0o700 && permissions(file) == 0o600, "database permissions")
+            for suffix in ["-wal", "-shm"] {
+                let side = URL(fileURLWithPath: file.path + suffix)
+                if manager.fileExists(atPath: side.path) {
+                    try require(permissions(side) & 0o077 == 0, "shared SQLite sidecar")
+                }
+            }
+        }
+        try manager.setAttributes([.posixPermissions: 0o755], ofItemAtPath: folder.path)
+        try manager.setAttributes([.posixPermissions: 0o644], ofItemAtPath: file.path)
+        do {
+            let vault = try Vault.open(in: folder) { create in
+                try require(!create, "refuse replacement key")
+                return key
+            }
+            try require(History(vault: vault).search().count == 1, "private history reopen")
+            try require(permissions(folder) == 0o700 && permissions(file) == 0o600, "repair loose permissions")
+        }
+        func refuse(_ url: URL) throws {
+            do {
+                _ = try Vault.open(in: url) { _ in throw CheckFailed(reason: "linked storage requested a key") }
+                throw CheckFailed(reason: "accepted linked storage")
+            } catch PointError.storage {}
+        }
+        let link = root.appendingPathComponent("DirLink")
+        try manager.createSymbolicLink(at: link, withDestinationURL: folder)
+        try refuse(link)
+        for (i, suffix) in ["", "-wal", "-shm", "-journal"].enumerated() {
+            let dir = root.appendingPathComponent("FileLink\(i)", isDirectory: true)
+            try manager.createDirectory(at: dir, withIntermediateDirectories: false)
+            try manager.createSymbolicLink(at: dir.appendingPathComponent("History.sqlite" + suffix), withDestinationURL: file)
+            try refuse(dir)
+        }
+        let hard = root.appendingPathComponent("HardLink", isDirectory: true)
+        try manager.createDirectory(at: hard, withIntermediateDirectories: false)
+        try manager.linkItem(at: file, to: hard.appendingPathComponent("History.sqlite"))
+        try refuse(hard)
+        print("PASS privacy • owner-only files and directory, reopen, permission repair, symlink and hard link refusal")
     }
 
     static func largePayloads(root: URL) throws {

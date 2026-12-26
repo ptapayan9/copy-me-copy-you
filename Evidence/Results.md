@@ -1,5 +1,7 @@
 # Copy Me Copy You 0.1.0 · local performance report
 
+These results and [recorded checksums](SHA256SUMS) describe the original local build at [f429927](https://github.com/ptapayan9/copy-me-copy-you/commit/f429927b07c0cd4d6556c079743724213ee52690). For downloaded releases, use the checksum attached to that specific release.
+
 **Verdict.** Cached searches on an unchanged history exceeded 1,000× the speed of the first working version. A new query improved by 1.65–1.73×. Opening the entire panel took 12.5–18.7 ms warm in these trials. The 1,000× target did not hold for the app as a whole.
 
 These are local measurements from 25–26 December 2026 on an Apple M4 Pro, 24 GiB, macOS 26.7.1, arm64. Blood 0.0.23 ran in release mode. Swift 6.4.4 compiled the host with optimization and whole-module optimization. The baseline is this project's own first working implementation for each operation. No comparison to CopyQ was made. The workload used synthetic data, generated images and private pasteboards.

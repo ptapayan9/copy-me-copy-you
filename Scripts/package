@@ -1,6 +1,13 @@
 #!/bin/zsh
 set -euo pipefail
+umask 022
 cd "${0:A:h:h}"
+mode=${1:-local}
+case "$mode" in
+    local|--dmg) ;;
+    --distribution) identity="$(Scripts/signing-identity)" ;;
+    *) echo "Usage: Scripts/package [--dmg|--distribution]" >&2; exit 2 ;;
+esac
 Scripts/compile app
 name="Copy Me Copy You"
 work="$(mktemp -d "${TMPDIR:-/private/tmp}/point-package.XXXXXX")"
@@ -21,7 +28,11 @@ for side in 16 32 128 256 512; do
 done
 iconutil -c icns build/Point.iconset -o "$dest/Contents/Resources/Point.icns"
 plutil -lint "$dest/Contents/Info.plist"
-codesign --force --options runtime --sign - --timestamp=none "$dest"
+if [[ "$mode" == --distribution ]]; then
+    codesign --force --options runtime --sign "$identity" --timestamp "$dest"
+else
+    codesign --force --options runtime --sign - --timestamp=none "$dest"
+fi
 codesign --verify --strict --verbose=2 "$dest"
 if [[ -e "build/$name.app" ]]; then
     mv "build/$name.app" "$work/previous.app"
@@ -33,13 +44,28 @@ ditto -x -k build/Copy-Me-Copy-You.zip "$check"
 codesign --verify --strict --verbose=2 "$check/$name.app"
 cmp "$dest/Contents/MacOS/Point" "$check/$name.app/Contents/MacOS/Point"
 cmp "$stage/Start Here.txt" "$check/Start Here.txt"
-if [[ ${1:-} == --dmg ]]; then
+if [[ "$mode" != local ]]; then
     ln -s /Applications "$stage/Applications"
     hdiutil create -ov -format UDZO -fs HFS+ -volname "$name" -srcfolder "$stage" build/Copy-Me-Copy-You.dmg
+    if [[ "$mode" == --distribution ]]; then
+        disk=build/Copy-Me-Copy-You.dmg
+        codesign --force --timestamp --identifier dev.copyme.copyyou.installer --sign "$identity" "$disk"
+        codesign --verify --strict --verbose=2 "$disk"
+        xcrun notarytool submit "$disk" --keychain-profile "${NOTARY_PROFILE:-copy-me-copy-you-notary}" --wait --output-format json > "$work/notary.json"
+        if [[ "$(plutil -extract status raw -o - "$work/notary.json")" != Accepted ]]; then
+            echo "Apple did not accept this disk image. See $work/notary.json." >&2
+            exit 1
+        fi
+        xcrun stapler staple "$disk"
+        xcrun stapler validate "$disk"
+    fi
     hdiutil verify build/Copy-Me-Copy-You.dmg
 fi
 (cd build && shasum -a 256 Copy-Me-Copy-You.zip "$name.app/Contents/MacOS/Point" > SHA256SUMS)
-if [[ ${1:-} == --dmg ]]; then
+if [[ "$mode" != local ]]; then
     (cd build && shasum -a 256 Copy-Me-Copy-You.dmg >> SHA256SUMS)
 fi
 cat build/SHA256SUMS
+if [[ "$mode" == --distribution ]]; then
+    Scripts/verify-image --distribution
+fi
