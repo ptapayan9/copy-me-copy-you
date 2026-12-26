@@ -50,9 +50,9 @@ enum InterfaceChecks {
         panel.choose(.all)
         var chosen = [UInt64]()
         panel.perform = { action, item in chosen.append(item.id) }
-        func press(_ key: UInt16, _ char: String, _ flags: NSEvent.ModifierFlags = []) throws {
+        func press(_ key: UInt16, _ char: String, _ flags: NSEvent.ModifierFlags = [], repeating: Bool = false) throws {
             let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: flags, timestamp: 0, windowNumber: panel.window.windowNumber,
-                                          context: nil, characters: char, charactersIgnoringModifiers: char, isARepeat: false, keyCode: key)!
+                                          context: nil, characters: char, charactersIgnoringModifiers: char, isARepeat: repeating, keyCode: key)!
             if flags.contains(.command) {
                 try require(panel.window.performKeyEquivalent(with: event), "command key \(key)")
             } else {
@@ -65,9 +65,34 @@ enum InterfaceChecks {
         try press(8, "c", .command)
         try press(18, "1", .command)
         try require(chosen == [6,6,6,7], "keyboard dispatch \(chosen)")
+        var deletes = [UInt64]()
+        panel.perform = { action, item in if action == .delete { deletes.append(item.id) } }
+        panel.select(1)
+        try press(51, "\u{7f}")
+        try require(deletes == [6], "Backspace must delete the highlighted item")
+        panel.select(0)
+        try press(51, "\u{7f}", repeating: true)
+        try require(deletes == [6], "holding Backspace deleted another item")
+        let trash = panel.glass.subviews.compactMap { $0 as? Preview }.first?.subviews
+            .compactMap { $0 as? NSButton }.first { $0.toolTip?.hasPrefix("Delete item") == true }
+        trash?.performClick(nil)
+        try require(deletes == [6,7], "trash button must still delete the highlighted image")
+        guard let editor = panel.search.currentEditor() as? NSTextView else { throw CheckFailed(reason: "missing search editor") }
+        editor.insertText("git", replacementRange: NSRange(location: 0, length: 0))
+        try press(51, "\u{7f}", .command)
+        try require(deletes == [6,7,5] && panel.search.stringValue == "git", "Command-Backspace in search")
+        try press(51, "\u{7f}")
+        try require(panel.search.stringValue == "gi", "Backspace must edit search")
+        editor.selectAll(nil)
+        try press(51, "\u{7f}")
+        try press(51, "\u{7f}", repeating: true)
+        try require(panel.search.stringValue.isEmpty && deletes == [6,7,5], "clearing search deleted history")
+        panel.filter = nil
+        panel.request()
+        try press(51, "\u{7f}")
+        try require(deletes == [6,7,5], "deleted a stale search result")
         try press(53, "\u{1b}")
         try require(!panel.window.isVisible && panel.results.count == 0, "dismiss did not clear view")
-        panel.filter = nil
         NSApp.applicationIconImage = NSImage(contentsOfFile: "Artwork/Point.png")
         let setup = Setup()
         setup.load(Options())

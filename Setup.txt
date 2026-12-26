@@ -33,7 +33,9 @@ with ↑ and ↓, and press Return. Copy a picture with Copy Image to save
 image data. Copying an image address saves the link. A copied Finder
 file remains a reference, so keep the file in place.
 
-⌘P pins an item. ⌘C copies. ⌘⌫ deletes. Esc dismisses the panel.
+⌘P pins an item. ⌘C copies. Esc dismisses the panel.
+Backspace (⌫) deletes the highlighted item when search is empty.
+While searching, use ⌘⌫ or the trash button to delete the item.
 Tab cycles filters. Change the shortcut under Preferences if another
 app already uses ⌘⇧V. The menu bar works even with no shortcut.
 

@@ -235,6 +235,12 @@ final class Palette: NSObject, NSTableViewDelegate, NSTableViewDataSource, NSTex
         let char = e.charactersIgnoringModifiers?.lowercased() ?? ""
         if (window.firstResponder as? NSTextView)?.hasMarkedText() == true { return false }
         if e.keyCode == 53 { hide(); return true }
+        if e.keyCode == 51 {
+            let plain = flags.isEmpty && !e.modifierFlags.contains(.function)
+            guard command || (plain && (search.currentEditor()?.string ?? search.stringValue).isEmpty) else { return false }
+            if !e.isARepeat { act(.delete) }
+            return true
+        }
         if e.keyCode == 36 || e.keyCode == 76 { act(command ? .plain : .paste); return true }
         if e.keyCode == 125 || e.keyCode == 126 {
             let next = point_step(Int32(selection), e.keyCode == 125 ? 1 : -1, Int32(results.count))
@@ -248,7 +254,6 @@ final class Palette: NSObject, NSTableViewDelegate, NSTableViewDataSource, NSTex
             return true
         }
         if command {
-            if e.keyCode == 51 { act(.delete); return true }
             switch char {
             case "p": act(.pin)
             case ",": preferences?()

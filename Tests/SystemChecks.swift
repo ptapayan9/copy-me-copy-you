@@ -137,8 +137,13 @@ enum SystemChecks {
             try waitFor("resume with old history") { app.palette?.results.count == 4 }
             app.palette?.choose(.pinned)
             try waitFor("pinned through restart") { app.palette?.results.count == 1 }
-            app.palette?.act(.delete)
+            let window = app.palette!.window
+            let backspace = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
+                                             windowNumber: window.windowNumber, context: nil, characters: "\u{7f}",
+                                             charactersIgnoringModifiers: "\u{7f}", isARepeat: false, keyCode: 51)!
+            window.sendEvent(backspace)
             try waitFor("individual deletion") { app.count == 3 && app.palette?.results.count == 0 }
+            try require(board.string(forType: .string) == "ignore after restart", "Backspace changed clipboard")
             app.clearHistory()
             try waitFor("clear") { app.count == 0 }
             try require(board.string(forType: .string) == "ignore after restart", "clear unexpectedly changed clipboard")

@@ -94,7 +94,7 @@ final class Preview: Surface {
     var onDelete: (() -> Void)?
     var onCopy: (() -> Void)?
     private lazy var pin = ActionButton("", icon: "pin", help: "Pin or unpin  ⌘P", size: 15) { [weak self] in self?.onPin?() }
-    private lazy var remove = ActionButton("", icon: "trash", help: "Delete item  ⌘⌫", size: 14) { [weak self] in self?.onDelete?() }
+    private lazy var remove = ActionButton("", icon: "trash", help: "Delete item  ⌘⌫ or ⌫ when search is empty", size: 14) { [weak self] in self?.onDelete?() }
     private lazy var copy = ActionButton("", icon: "doc.on.doc", help: "Copy  ⌘C", size: 15) { [weak self] in self?.onCopy?() }
 
     override init(frame: NSRect) {

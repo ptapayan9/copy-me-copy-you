@@ -68,7 +68,9 @@ If Finder says the disk is in use, choose **Quit Copy Me Copy You** from the poi
 | ⌘Return | Prefer plain text or a file path |
 | ⌘C | Copy the item without automatic paste, or copy selected text |
 | ⌘1 through ⌘9 | Choose and restore a visible result by rank |
-| ⌘P, ⌘⌫ | Toggle pin, delete item |
+| ⌘P | Toggle pin |
+| Backspace (⌫) | Delete the highlighted item when search is empty. Otherwise, edit the search text. |
+| ⌘⌫ or the trash button | Delete the highlighted item even while searching |
 | ⌘F, ⌘, or Esc | Focus search, open setup, dismiss |
 
 Combine terms such as `app:terminal git`, `type:image today`, `type:code select`, `yesterday`, or `pinned:true`. Search covers text and source names. It does not run OCR. A new copy of an existing item moves it to the top without losing its pin.
